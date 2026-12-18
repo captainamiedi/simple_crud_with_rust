@@ -1,0 +1,107 @@
+use axum::{
+    extract::{Path, Query, State},
+    Json,
+};
+
+use chrono::{ Utc};
+
+
+use crate::{
+    error::AppError,
+    models::{Pagination, Post, User, CreateUser},
+    state::AppState,
+
+};
+
+pub async fn get_users(
+    State(state): State<AppState>,
+    Query(pagination): Query<Pagination>
+) -> Result<Json<Vec<User>>, AppError> {
+    let limit = pagination.limit.clamp(1, 100);
+    let offset = pagination.offset.max(0);
+
+
+    let users = sqlx::query_as!(User, "SELECT id, username, email, created_at FROM users ORDER BY id LIMIT $1 OFFSET $2", limit, offset)
+        .fetch_all(&state.pool)
+        .await?;
+
+    Ok(Json(users))
+}
+
+pub async fn get_user(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+) -> Result<Json<User>, AppError> {
+    let user = sqlx::query_as!(
+        User,
+        "SELECT id, username, email, created_at FROM users WHERE id = $1",
+        id
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
+
+    Ok(Json(user))
+}
+
+pub async fn delete_user(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let result = sqlx::query!("DELETE FROM users WHERE id = $1", id)
+        .execute(&state.pool)
+        .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+
+    Ok(Json(serde_json::json!({"message": "User deleted successfully"})))
+}
+
+pub async fn create_user(
+    State(state): State<AppState>,
+    Json(new_user): Json<CreateUser>,
+) -> Result<Json<User>, AppError> {
+    let user = sqlx::query_as!(
+        User,
+        "INSERT INTO users (username, email, created_at) VALUES ($1, $2, $3) RETURNING id, username, email, created_at",
+        new_user.username,
+        new_user.email,
+        Utc::now()
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok(Json(user))
+}
+
+pub async fn get_user_posts(
+    State(state): State<AppState>,
+    Path(user_id): Path<i32>,
+) -> Result<Json<Vec<Post>>, AppError> {
+    let user_exists = sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM users WHERE id = $1
+        ) AS "exists!"
+        "#,
+        user_id
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    if !user_exists {
+        return Err(AppError::NotFound);
+    }
+
+    let posts = sqlx::query_as!(
+        Post,
+        "SELECT id, user_id, title, body, created_at FROM posts WHERE user_id = $1 ORDER BY id",
+        user_id
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(Json(posts))
+}
