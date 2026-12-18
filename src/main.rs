@@ -2,6 +2,7 @@ mod error;
 mod state;
 mod models;
 mod routes;
+mod validation;
 
 use dotenvy::dotenv;
 use sqlx::{postgres::PgPoolOptions};

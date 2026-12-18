@@ -10,6 +10,8 @@ use crate::{
     state::AppState,
 };
 
+use crate::validation::Validate;
+
 pub async fn get_posts(
     State(state): State<AppState>,
     Query(pagination): Query<Pagination>
@@ -29,6 +31,7 @@ pub async fn create_post(
     State(state): State<AppState>,
     Json(new_post): Json<CreatePost>,
 ) -> Result<Json<Post>, AppError> {
+    new_post.validate()?;
     let post = sqlx::query_as!(
         Post,
         "INSERT INTO posts (user_id, title, body, created_at) VALUES ($1, $2, $3, $4) RETURNING id, title, body, user_id, created_at",
@@ -48,6 +51,7 @@ pub async fn update_post(
     Path(id): Path<i32>,
     Json(updated_post): Json<UpdatePost>,
 ) -> Result<Json<Post>, AppError> {
+    updated_post.validate()?;
     let post = sqlx::query_as!(
         Post,
         "UPDATE posts SET title = $1, body = $2, user_id = $3 WHERE id = $4 RETURNING id, user_id, title, body, created_at",

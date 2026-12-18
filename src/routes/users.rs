@@ -13,6 +13,8 @@ use crate::{
 
 };
 
+use crate::validation::Validate;
+
 pub async fn get_users(
     State(state): State<AppState>,
     Query(pagination): Query<Pagination>
@@ -63,11 +65,15 @@ pub async fn create_user(
     State(state): State<AppState>,
     Json(new_user): Json<CreateUser>,
 ) -> Result<Json<User>, AppError> {
+    new_user.validate()?;
+    let username = new_user.username.trim();
+    let email = new_user.email.trim().to_lowercase();
+
     let user = sqlx::query_as!(
         User,
         "INSERT INTO users (username, email, created_at) VALUES ($1, $2, $3) RETURNING id, username, email, created_at",
-        new_user.username,
-        new_user.email,
+        username,
+        email,
         Utc::now()
     )
     .fetch_one(&state.pool)

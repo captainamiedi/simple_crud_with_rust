@@ -9,6 +9,7 @@ pub enum AppError {
     NotFound,
     Conflict(String),
     BadRequest(String),
+    Validation(Vec<String>),
     Internal(sqlx::Error),
 }
 
@@ -21,6 +22,13 @@ impl IntoResponse for AppError {
             AppError::Internal(err) => {
                 tracing::error!("Internal server error: {:?}", err);
                 (StatusCode::INTERNAL_SERVER_ERROR, "Internal server error".to_string())
+            }
+            AppError::Validation(errors) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(serde_json::json!({ "error": "validation failed", "details": errors })),
+                )
+                .into_response();
             }
         };
         
