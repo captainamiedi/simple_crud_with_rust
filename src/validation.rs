@@ -27,3 +27,30 @@ pub fn finish(errors: Vec<String>) -> Result<(), AppError> {
         Err(AppError::Validation(errors))
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_a_normal_value() {
+        let mut errors = Vec::new();
+        check_length(&mut errors, "title", "hello", 1, 200);
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn rejects_only_spaces() {
+        let mut errors = Vec::new();
+        check_length(&mut errors, "title", "   ", 1, 200);
+        assert_eq!(errors, vec!["title must not be empty"]);
+    }
+
+    #[test]
+    fn counts_characters_not_bytes() {
+        let mut errors = Vec::new();
+        check_length(&mut errors, "title", &"é".repeat(200), 1, 200);
+        assert!(errors.is_empty());
+    }
+}

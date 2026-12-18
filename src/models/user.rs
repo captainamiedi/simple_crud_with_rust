@@ -55,3 +55,23 @@ pub struct User {
     pub email: String,
     pub created_at: DateTime<Utc>,
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_valid_emails() {
+        for email in ["bob@x.com", "a.b@mail.example.org", "  bob@x.com  "] {
+            assert!(is_valid_email(email), "should accept {email:?}");
+        }
+    }
+    
+    #[test]
+    fn rejects_invalid_emails() {
+        for email in ["", "abc", "@x.com", "a@b", "a@.com", "a@b@c.com"] {
+            assert!(!is_valid_email(email), "should reject {email:?}");
+        }
+    }
+}

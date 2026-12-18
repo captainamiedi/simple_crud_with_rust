@@ -4,6 +4,9 @@ mod models;
 mod routes;
 mod validation;
 
+#[cfg(test)]
+mod tests;
+
 use dotenvy::dotenv;
 use sqlx::{postgres::PgPoolOptions};
 use tracing::{info, Level};

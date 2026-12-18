@@ -13,3 +13,7 @@ sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-native-tls", "post
 tokio = { version = "1.54.2", features = ["full"] }
 tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
