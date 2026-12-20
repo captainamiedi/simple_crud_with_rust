@@ -22,6 +22,16 @@ fn user_json(username: &str, email: &str) -> Value {
 }
 
 async fn send(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    send_as(app, "", method, uri, body).await
+}
+
+async fn send_as(
+    app: &Router,
+    token: &str,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let body = match body {
         Some(json) => Body::from(json.to_string()),
         None => Body::empty(),
@@ -30,6 +40,7 @@ async fn send(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (St
         .method(method)
         .uri(uri)
         .header("Content-Type", "application/json")
+        .header("Authorization", format!("Bearer {token}"))
         .body(body)
         .unwrap();
 
@@ -39,6 +50,21 @@ async fn send(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (St
     let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
 
     (status, json)
+}
+
+/// Creates a user, logs in, and returns the user's id and token.
+async fn sign_up(app: &Router, name: &str) -> (Value, String) {
+    let email = format!("{name}@x.com");
+    let (_, user) = send(app, "POST", "/users", Some(user_json(name, &email))).await;
+
+    let login = json!({ "email": email, "password": "correct horse" });
+    let (_, body) = send(app, "POST", "/login", Some(login)).await;
+
+    (user["id"].clone(), body["token"].as_str().unwrap().to_string())
+}
+
+fn post_json() -> Value {
+    json!({ "title": "Hello", "body": "World" })
 }
 
 
@@ -55,11 +81,12 @@ async fn missing_post_returns_404(pool: PgPool) {
 #[sqlx::test]
 async fn creates_and_fetches_a_post(pool: PgPool) {
     let app = app(pool);
+    let (bob_id, bob) = sign_up(&app, "bob").await;
 
-    let new_post = json!({ "title": "Hello", "body": "World", "user_id": null });
-    let (status, created) = send(&app, "POST", "/posts", Some(new_post)).await;
+    let (status, created) = send_as(&app, &bob, "POST", "/posts", Some(post_json())).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(created["title"], "Hello");
+    assert_eq!(created["user_id"], bob_id);
 
     let uri = format!("/posts/{}", created["id"]);
     let (status, fetched) = send(&app, "GET", &uri, None).await;
@@ -68,11 +95,24 @@ async fn creates_and_fetches_a_post(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn deleted_user_cannot_create_posts(pool: PgPool) {
+    let app = app(pool);
+    let (bob_id, bob) = sign_up(&app, "bob").await;
+    send_as(&app, &bob, "DELETE", &format!("/users/{bob_id}"), None).await;
+
+    let (status, body) = send_as(&app, &bob, "POST", "/posts", Some(post_json())).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body, json!({ "error": "User ID does not exist" }));
+}
+
+#[sqlx::test]
 async fn empty_post_returns_every_validation_error(pool: PgPool) {
     let app = app(pool);
+    let (_, bob) = sign_up(&app, "bob").await;
 
     let new_post = json!({ "title": "", "body": "", "user_id": null });
-    let (status, body) = send(&app, "POST", "/posts", Some(new_post)).await;
+    let (status, body) = send_as(&app, &bob, "POST", "/posts", Some(new_post)).await;
 
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
@@ -113,29 +153,19 @@ async fn limit_is_capped_at_100(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn create_a_post_with_nonexistent_user_id_returns_400(pool: PgPool) {
-    let app = app(pool);
-
-    let new_post = json!({ "title": "Hello", "body": "World", "user_id": 9999 });
-    let (status, body) = send(&app, "POST", "/posts", Some(new_post)).await;
-
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body, json!({ "error": "User ID does not exist" }));
-}
-
-#[sqlx::test]
 async fn deleting_the_same_post_twice_returns_200_then_404(pool: PgPool) {
     let app = app(pool);
+    let (bob_id, bob) = sign_up(&app, "bob").await;
 
-    let new_post = json!({ "title": "Hello", "body": "World", "user_id": null });
-    let (status, created) = send(&app, "POST", "/posts", Some(new_post)).await;
+    let new_post = json!({ "title": "Hello", "body": "World", "user_id": bob_id });
+    let (status, created) = send_as(&app, &bob, "POST", "/posts", Some(new_post)).await;
     assert_eq!(status, StatusCode::OK);
 
     let uri = format!("/posts/{}", created["id"]);
-    let (status, _) = send(&app, "DELETE", &uri, None).await;
+    let (status, _) = send_as(&app, &bob, "DELETE", &uri, None).await;
     assert_eq!(status, StatusCode::OK);
 
-    let (status, body) = send(&app, "DELETE", &uri, None).await;
+    let (status, body) = send_as(&app, &bob, "DELETE", &uri, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body, json!({ "error": "Resource not found" }));
 }
@@ -143,17 +173,12 @@ async fn deleting_the_same_post_twice_returns_200_then_404(pool: PgPool) {
 #[sqlx::test]
 async fn deleting_a_user_also_deletes_their_posts(pool: PgPool) {
     let app = app(pool);
+    let (bob_id, bob) = sign_up(&app, "bob").await;
 
-    let new_user = user_json("bob", "bob@x.com"); 
-    let (status, created_user) = send(&app, "POST", "/users", Some(new_user)).await;
+    let (status, created_post) = send_as(&app, &bob, "POST", "/posts", Some(post_json())).await;
     assert_eq!(status, StatusCode::OK);
 
-    let new_post = json!({ "title": "Hello", "body": "World", "user_id": created_user["id"] });
-    let (status, created_post) = send(&app, "POST", "/posts", Some(new_post)).await;
-    assert_eq!(status, StatusCode::OK);
-
-    let user_uri = format!("/users/{}", created_user["id"]);
-    let (status, _) = send(&app, "DELETE", &user_uri, None).await;
+    let (status, _) = send_as(&app, &bob, "DELETE", &format!("/users/{bob_id}"), None).await;
     assert_eq!(status, StatusCode::OK);
 
     let post_uri = format!("/posts/{}", created_post["id"]);
@@ -237,4 +262,57 @@ async fn wrong_password_and_unknown_email_look_the_same(pool: PgPool) {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body, json!({ "error": "Invalid email or password" }));
     }
+}
+
+
+#[sqlx::test]
+async fn writing_without_a_token_returns_401(pool: PgPool) {
+    let app = app(pool);
+
+    for (method, uri, body) in [
+        ("POST", "/posts", Some(post_json())),
+        ("PUT", "/posts/1", Some(post_json())),
+        ("DELETE", "/posts/1", None),
+        ("DELETE", "/users/1", None),
+    ] {
+        let (status, body) = send(&app, method, uri, body).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+        assert_eq!(body, json!({ "error": "Missing or invalid token" }));
+    }
+}
+
+#[sqlx::test]
+async fn only_the_author_can_change_a_post(pool: PgPool) {
+    let app = app(pool);
+    let (_, bob) = sign_up(&app, "bob").await;
+    let (_, amy) = sign_up(&app, "amy").await;
+    let (_, created) = send_as(&app, &bob, "POST", "/posts", Some(post_json())).await;
+    let uri = format!("/posts/{}", created["id"]);
+    let edit = json!({ "title": "Edited", "body": "World" });
+
+    let (status, _) = send_as(&app, &amy, "PUT", &uri, Some(edit.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send_as(&app, &amy, "DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (_, unchanged) = send(&app, "GET", &uri, None).await;
+    assert_eq!(unchanged, created);
+
+    let (status, updated) = send_as(&app, &bob, "PUT", &uri, Some(edit)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["title"], "Edited");
+}
+
+#[sqlx::test]
+async fn users_can_only_delete_themselves(pool: PgPool) {
+    let app = app(pool);
+    let (bob_id, bob) = sign_up(&app, "bob").await;
+    let (_, amy) = sign_up(&app, "amy").await;
+    let uri = format!("/users/{bob_id}");
+
+    let (status, _) = send_as(&app, &amy, "DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _) = send_as(&app, &bob, "DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
 }

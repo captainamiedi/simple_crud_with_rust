@@ -11,6 +11,7 @@ use crate::{
     models::{Pagination, Post, User, CreateUser},
     state::AppState,
     password::hash_password,
+    auth_user::AuthUser,
 };
 
 use crate::validation::Validate;
@@ -47,9 +48,13 @@ pub async fn get_user(
 }
 
 pub async fn delete_user(
+    user: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<i32>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    if user.id != id {
+        return Err(AppError::Forbidden);
+    }
     let result = sqlx::query!("DELETE FROM users WHERE id = $1", id)
         .execute(&state.pool)
         .await?;

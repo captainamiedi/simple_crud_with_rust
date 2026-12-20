@@ -12,6 +12,8 @@ pub enum AppError {
     Validation(Vec<String>),
     Internal(String),
     Unauthorized,
+    InvalidToken,
+    Forbidden,
 }
 
 impl IntoResponse for AppError {
@@ -25,6 +27,8 @@ impl IntoResponse for AppError {
                 (StatusCode::INTERNAL_SERVER_ERROR, "Internal server error".to_string())
             }
             AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "Invalid email or password".to_string()),
+            AppError::InvalidToken => (StatusCode::UNAUTHORIZED, "Missing or invalid token".to_string()),
+            AppError::Forbidden => (StatusCode::FORBIDDEN, "You are not allowed to do this".to_string()),
             AppError::Validation(errors) => {
                 return (
                     StatusCode::UNPROCESSABLE_ENTITY,

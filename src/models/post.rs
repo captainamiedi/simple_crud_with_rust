@@ -42,12 +42,10 @@ pub struct Post {
 pub struct CreatePost {
     pub title: String,
     pub body: String,
-    pub user_id: Option<i32>,
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct UpdatePost {
     pub title: String,
     pub body: String,
-    pub user_id: Option<i32>,
 }

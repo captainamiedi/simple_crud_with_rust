@@ -5,6 +5,7 @@ mod routes;
 mod password;
 mod validation;
 mod token;
+mod auth_user;
 
 #[cfg(test)]
 mod tests;
