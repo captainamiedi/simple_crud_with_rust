@@ -4,6 +4,7 @@ mod models;
 mod routes;
 mod password;
 mod validation;
+mod token;
 
 #[cfg(test)]
 mod tests;
@@ -20,7 +21,8 @@ async fn main() -> Result<(), sqlx::Error> {
         .init();
 
     dotenv().ok();
-    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");let jwt_secret = std::env::var("JWT_SECRET").expect("JWT_SECRET must be set");
+    assert!(jwt_secret.len() >= 32, "JWT_SECRET must be at least 32 characters");
     let pool = PgPoolOptions::new().connect(&url).await?;
     info!("Connected to the database!");
 
@@ -28,7 +30,7 @@ async fn main() -> Result<(), sqlx::Error> {
 
     info!("Database migrations applied successfully!");
 
-    let app = routes::router().with_state(AppState { pool });
+    let app = routes::router().with_state(AppState { pool, jwt_secret });
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:5000").await.unwrap();
     info!("Server is running on http://0.0.0.0:5000");

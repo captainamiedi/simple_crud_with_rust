@@ -11,6 +11,7 @@ pub enum AppError {
     BadRequest(String),
     Validation(Vec<String>),
     Internal(String),
+    Unauthorized,
 }
 
 impl IntoResponse for AppError {
@@ -23,6 +24,7 @@ impl IntoResponse for AppError {
                 tracing::error!("Internal server error: {err}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "Internal server error".to_string())
             }
+            AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "Invalid email or password".to_string()),
             AppError::Validation(errors) => {
                 return (
                     StatusCode::UNPROCESSABLE_ENTITY,

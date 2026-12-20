@@ -12,7 +12,6 @@ fn hash(password: &str) -> Result<String, AppError> {
         .map_err(|e| AppError::Internal(e.to_string()))
 }
 
-#[allow(dead_code)] // used by login in the next part
 fn verify(password: &str, hash: &str) -> bool {
     Argon2::default()
         .verify_password(password.as_bytes(), hash)
@@ -23,6 +22,12 @@ pub async fn hash_password(password: String) -> Result<String, AppError> {
     tokio::task::spawn_blocking(move || hash(&password))
         .await
         .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
+pub async fn verify_password(password: String, hash: String) -> Result<bool, AppError> {
+    tokio::task::spawn_blocking(move || verify(&password, &hash))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))
 }
 
 #[cfg(test)]

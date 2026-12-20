@@ -1,13 +1,15 @@
 mod posts;
 mod users;
+mod auth;
 
-use axum::{routing::get, Router};
-
+use axum::{routing::{get, post}, Router};
+    
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(root))
+        .route("/login", post(auth::login))
         .route("/posts", get(posts::get_posts).post(posts::create_post))
         .route(
             "/posts/{id}",

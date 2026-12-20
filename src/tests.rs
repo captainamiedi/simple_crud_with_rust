@@ -11,7 +11,10 @@ use tower::ServiceExt;
 use crate::{routes, state::AppState};
 
 fn app(pool: PgPool) -> Router {
-    routes::router().with_state(AppState { pool })
+    routes::router().with_state(AppState {
+        pool,
+        jwt_secret: "a-secret-that-is-only-used-in-tests".to_string(),
+    })
 }
 
 fn user_json(username: &str, email: &str) -> Value {
@@ -207,4 +210,31 @@ async fn user_with_no_posts_returns_empty_array(pool: PgPool) {
     let (status, body) = send(&app, "GET", &uri, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, json!([]));
+}
+
+#[sqlx::test]
+async fn login_returns_a_token(pool: PgPool) {
+    let app = app(pool);
+    send(&app, "POST", "/users", Some(user_json("bob", "bob@x.com"))).await;
+
+    let login = json!({ "email": " Bob@X.com ", "password": "correct horse" });
+    let (status, body) = send(&app, "POST", "/login", Some(login)).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["token"].is_string());
+}
+
+#[sqlx::test]
+async fn wrong_password_and_unknown_email_look_the_same(pool: PgPool) {
+    let app = app(pool);
+    send(&app, "POST", "/users", Some(user_json("bob", "bob@x.com"))).await;
+
+    let wrong_password = json!({ "email": "bob@x.com", "password": "wrong horse" });
+    let unknown_email = json!({ "email": "amy@x.com", "password": "correct horse" });
+
+    for login in [wrong_password, unknown_email] {
+        let (status, body) = send(&app, "POST", "/login", Some(login)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body, json!({ "error": "Invalid email or password" }));
+    }
 }
