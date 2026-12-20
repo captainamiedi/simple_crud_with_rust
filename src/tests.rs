@@ -316,3 +316,38 @@ async fn users_can_only_delete_themselves(pool: PgPool) {
     let (status, _) = send_as(&app, &bob, "DELETE", &uri, None).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[sqlx::test]
+async fn emails_are_not_public(pool: PgPool) {
+    let app = app(pool);
+    let (bob_id, _) = sign_up(&app, "bob").await;
+
+    let (_, list) = send(&app, "GET", "/users", None).await;
+    let (_, one) = send(&app, "GET", &format!("/users/{bob_id}"), None).await;
+
+    assert_eq!(list[0]["username"], "bob");
+    assert!(list[0].get("email").is_none());
+    assert_eq!(one["username"], "bob");
+    assert!(one.get("email").is_none());
+}
+
+#[sqlx::test]
+async fn me_returns_your_own_email(pool: PgPool) {
+    let app = app(pool);
+    let (bob_id, bob) = sign_up(&app, "bob").await;
+
+    let (status, me) = send_as(&app, &bob, "GET", "/me", None).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["id"], bob_id);
+    assert_eq!(me["email"], "bob@x.com");
+}
+
+#[sqlx::test]
+async fn me_without_a_token_returns_401(pool: PgPool) {
+    let app = app(pool);
+
+    let (status, _) = send(&app, "GET", "/me", None).await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

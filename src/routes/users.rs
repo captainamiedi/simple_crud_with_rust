@@ -8,7 +8,7 @@ use chrono::{ Utc};
 
 use crate::{
     error::AppError,
-    models::{Pagination, Post, User, CreateUser},
+    models::{Pagination, Post, User, CreateUser, PublicUser},
     state::AppState,
     password::hash_password,
     auth_user::AuthUser,
@@ -19,12 +19,12 @@ use crate::validation::Validate;
 pub async fn get_users(
     State(state): State<AppState>,
     Query(pagination): Query<Pagination>
-) -> Result<Json<Vec<User>>, AppError> {
+) -> Result<Json<Vec<PublicUser>>, AppError> {
     let limit = pagination.limit.clamp(1, 100);
     let offset = pagination.offset.max(0);
 
 
-    let users = sqlx::query_as!(User, "SELECT id, username, email, created_at FROM users ORDER BY id LIMIT $1 OFFSET $2", limit, offset)
+    let users = sqlx::query_as!(PublicUser, "SELECT id, username, created_at FROM users ORDER BY id LIMIT $1 OFFSET $2", limit, offset)
         .fetch_all(&state.pool)
         .await?;
 
@@ -34,10 +34,10 @@ pub async fn get_users(
 pub async fn get_user(
     State(state): State<AppState>,
     Path(id): Path<i32>,
-) -> Result<Json<User>, AppError> {
+) -> Result<Json<PublicUser>, AppError> {
     let user = sqlx::query_as!(
-        User,
-        "SELECT id, username, email, created_at FROM users WHERE id = $1",
+        PublicUser,
+        "SELECT id, username, created_at FROM users WHERE id = $1",
         id
     )
     .fetch_optional(&state.pool)
@@ -117,4 +117,20 @@ pub async fn get_user_posts(
     .await?;
 
     Ok(Json(posts))
+}
+
+pub async fn get_me(
+    user: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<User>, AppError> {
+    let me = sqlx::query_as!(
+        User,
+        "SELECT id, username, email, created_at FROM users WHERE id = $1",
+        user.id
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
+
+    Ok(Json(me))
 }

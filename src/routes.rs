@@ -10,6 +10,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(root))
         .route("/login", post(auth::login))
+        .route("/me", get(users::get_me))
         .route("/posts", get(posts::get_posts).post(posts::create_post))
         .route(
             "/posts/{id}",

@@ -62,6 +62,14 @@ pub struct User {
     pub created_at: DateTime<Utc>,
 }
 
+/// What everyone can see about a user. No email.
+#[derive(Serialize)]
+pub struct PublicUser {
+    pub id: i32,
+    pub username: String,
+    pub created_at: DateTime<Utc>,
+}
+
 
 #[cfg(test)]
 mod tests {
