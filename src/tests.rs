@@ -351,3 +351,26 @@ async fn me_without_a_token_returns_401(pool: PgPool) {
 
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[sqlx::test]
+async fn cors_only_names_the_configured_origin(pool: PgPool) {
+    let app = crate::middleware::add_middleware(
+        app(pool),
+        "http://localhost:3000".parse().unwrap(),
+    );
+
+    for origin in ["http://localhost:3000", "http://evil.example"] {
+        let request = Request::builder()
+            .method("OPTIONS")
+            .uri("/posts")
+            .header("Origin", origin)
+            .header("Access-Control-Request-Method", "POST")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.clone().oneshot(request).await.unwrap();
+        let allowed = response.headers().get("access-control-allow-origin");
+
+        assert_eq!(allowed.unwrap(), "http://localhost:3000", "request from {origin}");
+    }
+}
