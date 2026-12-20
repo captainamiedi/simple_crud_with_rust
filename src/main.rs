@@ -2,6 +2,7 @@ mod error;
 mod state;
 mod models;
 mod routes;
+mod password;
 mod validation;
 
 #[cfg(test)]

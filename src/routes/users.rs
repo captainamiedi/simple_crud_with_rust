@@ -10,7 +10,7 @@ use crate::{
     error::AppError,
     models::{Pagination, Post, User, CreateUser},
     state::AppState,
-
+    password::hash_password,
 };
 
 use crate::validation::Validate;
@@ -68,12 +68,14 @@ pub async fn create_user(
     new_user.validate()?;
     let username = new_user.username.trim();
     let email = new_user.email.trim().to_lowercase();
+    let password_hash = hash_password(new_user.password).await?;
 
     let user = sqlx::query_as!(
         User,
-        "INSERT INTO users (username, email, created_at) VALUES ($1, $2, $3) RETURNING id, username, email, created_at",
+        "INSERT INTO users (username, email, password_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id, username, email, created_at",
         username,
         email,
+        password_hash,
         Utc::now()
     )
     .fetch_one(&state.pool)

@@ -14,6 +14,10 @@ fn app(pool: PgPool) -> Router {
     routes::router().with_state(AppState { pool })
 }
 
+fn user_json(username: &str, email: &str) -> Value {
+    json!({ "username": username, "email": email, "password": "correct horse" })
+}
+
 async fn send(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
     let body = match body {
         Some(json) => Body::from(json.to_string()),
@@ -81,11 +85,11 @@ async fn empty_post_returns_every_validation_error(pool: PgPool) {
 async fn duplicate_email_ignores_case(pool: PgPool) {
     let app = app(pool);
 
-    let first = json!({ "username": "bob", "email": "bob@x.com" });
+    let first = user_json("bob", "bob@x.com"); 
     let (status, _) = send(&app, "POST", "/users", Some(first)).await;
     assert_eq!(status, StatusCode::OK);
 
-    let second = json!({ "username": "bob2", "email": "Bob@X.com" });
+    let second = user_json("bob2", "Bob@X.com");
     let (status, body) = send(&app, "POST", "/users", Some(second)).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body, json!({ "error": "Email already exists" }));
@@ -137,7 +141,7 @@ async fn deleting_the_same_post_twice_returns_200_then_404(pool: PgPool) {
 async fn deleting_a_user_also_deletes_their_posts(pool: PgPool) {
     let app = app(pool);
 
-    let new_user = json!({ "username": "bob", "email": "bob@x.com" });
+    let new_user = user_json("bob", "bob@x.com"); 
     let (status, created_user) = send(&app, "POST", "/users", Some(new_user)).await;
     assert_eq!(status, StatusCode::OK);
 
@@ -163,4 +167,44 @@ async fn posts_of_missing_user_returns_404(pool: PgPool) {
 
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body, json!({ "error": "Resource not found" }));
+}
+
+#[sqlx::test]
+async fn password_is_hashed_and_never_returned(pool: PgPool) {
+    let app = app(pool.clone());
+
+    let (status, created) = send(&app, "POST", "/users", Some(user_json("bob", "bob@x.com"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(created.get("password").is_none());
+    assert!(created.get("password_hash").is_none());
+
+    let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE username = 'bob'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(stored.starts_with("$argon2id$"));
+}
+
+#[sqlx::test]
+async fn short_password_is_rejected(pool: PgPool) {
+    let app = app(pool);
+
+    let new_user = json!({ "username": "bob", "email": "bob@x.com", "password": "short" });
+    let (status, body) = send(&app, "POST", "/users", Some(new_user)).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["details"], json!(["password must be between 8 and 128 characters"]));
+}
+
+#[sqlx::test]
+async fn user_with_no_posts_returns_empty_array(pool: PgPool) {
+    let app = app(pool);
+
+    let (status, user) = send(&app, "POST", "/users", Some(user_json("bob", "bob@x.com"))).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let uri = format!("/users/{}/posts", user["id"]);
+    let (status, body) = send(&app, "GET", &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([]));
 }

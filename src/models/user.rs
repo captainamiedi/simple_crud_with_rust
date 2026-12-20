@@ -20,6 +20,11 @@ impl Validate for CreateUser {
             errors.push("email is not valid".to_string());
         }
 
+        let password_len = self.password.chars().count();
+        if !(8..=128).contains(&password_len) {
+            errors.push("password must be between 8 and 128 characters".to_string());
+        }
+
         finish(errors)
     }
 }
@@ -42,10 +47,11 @@ fn is_valid_email(email: &str) -> bool {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 pub struct CreateUser {
     pub username: String,
     pub email: String,
+    pub password: String,
 }
 
 #[derive(Serialize, Deserialize)]

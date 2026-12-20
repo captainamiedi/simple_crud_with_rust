@@ -10,7 +10,7 @@ pub enum AppError {
     Conflict(String),
     BadRequest(String),
     Validation(Vec<String>),
-    Internal(sqlx::Error),
+    Internal(String),
 }
 
 impl IntoResponse for AppError {
@@ -20,7 +20,7 @@ impl IntoResponse for AppError {
             AppError::Conflict(msg) => (StatusCode::CONFLICT, msg),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
             AppError::Internal(err) => {
-                tracing::error!("Internal server error: {:?}", err);
+                tracing::error!("Internal server error: {err}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "Internal server error".to_string())
             }
             AppError::Validation(errors) => {
@@ -55,7 +55,7 @@ impl From<sqlx::Error> for AppError {
                 };
                 AppError::BadRequest(message.to_string())
             }
-            other => AppError::Internal(other),
+            other => AppError::Internal(other.to_string()),
         }
     }
 }
